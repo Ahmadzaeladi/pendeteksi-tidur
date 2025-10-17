@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Pendeteksi Tidur</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        text-align: center;
+        background: #111;
+        color: #fff;
+      }
+      video,
+      canvas {
+        border-radius: 10px;
+        margin-top: 10px;
+        border: 2px solid #333;
+      }
+      #status {
+        font-size: 1.5em;
+        margin-top: 20px;
+        font-weight: bold;
+        transition: color 0.3s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Pendeteksi Tidur</h1>
+    <video id="video" autoplay playsinline width="640" height="480"></video>
+    <canvas id="output" width="640" height="480"></canvas>
+    <div id="status">Menunggu wajah...</div>
+
+    <!--  Import library -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3/drawing_utils.js"></script>
+
+    <script>
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("output");
+      const ctx = canvas.getContext("2d");
+      const statusEl = document.getElementById("status");
+      let lastClosedTime = 0;
+      let alreadyAlerted = false;
+
+      // 🔹 Inisialisasi FaceMesh
+      const faceMesh = new FaceMesh({
+        locateFile: (file) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/${file}`,
+      });
+      faceMesh.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: true,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+
+      // 🔹 Fungsi text-to-speech Google bawaan browser
+      function speak(text) {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "id-ID";
+        utterance.pitch = 1;
+        utterance.rate = 1;
+        utterance.volume = 1;
+        speechSynthesis.speak(utterance);
+      }
+
+      // 🔹 Saat hasil FaceMesh keluar
+      faceMesh.onResults((results) => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+        if (
+          results.multiFaceLandmarks &&
+          results.multiFaceLandmarks.length > 0
+        ) {
+          const landmarks = results.multiFaceLandmarks[0];
+
+          const leftEye = [159, 145];
+          const rightEye = [386, 374];
+          const leftDist = Math.abs(
+            landmarks[leftEye[0]].y - landmarks[leftEye[1]].y
+          );
+          const rightDist = Math.abs(
+            landmarks[rightEye[0]].y - landmarks[rightEye[1]].y
+          );
+          const avgDist = (leftDist + rightDist) / 2;
+
+          const eyesClosed = avgDist < 0.015;
+
+          if (eyesClosed) {
+            if (Date.now() - lastClosedTime > 2000 && !alreadyAlerted) {
+              statusEl.textContent = "Kamu tertidur!";
+              statusEl.style.color = "red";
+              speak("Bangun! Kamu tertidur!");
+              alreadyAlerted = true;
+            }
+          } else {
+            statusEl.textContent = "Mata terbuka ";
+            statusEl.style.color = "lime";
+            lastClosedTime = Date.now();
+            alreadyAlerted = false;
+          }
+
+          drawConnectors(ctx, landmarks, FACEMESH_TESSELATION, {
+            color: "#00CFFF",
+            lineWidth: 0.5,
+          });
+        } else {
+          statusEl.textContent = "Wajah tidak terdeteksi...";
+          statusEl.style.color = "gray";
+        }
+      });
+
+      // 🔹 Aktifkan kamera
+      const camera = new Camera(video, {
+        onFrame: async () => {
+          await faceMesh.send({ image: video });
+        },
+        width: 640,
+        height: 480,
+      });
+      camera.start();
+    </script>
+  </body>
+</html>
